@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, ShoppingCart, Plus, Boxes,
-  TrendingDown, BookUser, Store, X,
+  TrendingDown, BookUser, Store, X, PackageCheck,
 } from "lucide-react";
 
 const groups = [
@@ -20,6 +20,7 @@ const groups = [
       { href: "/ventas/nueva", label: "Nueva venta",     icon: Plus },
       { href: "/ventas",       label: "Libro de ventas", icon: ShoppingCart, exact: true },
       { href: "/inventario",   label: "Inventario",      icon: Boxes },
+      { href: "/empaque", label: "Mesa de empaque", icon: PackageCheck },
     ],
   },
   {
