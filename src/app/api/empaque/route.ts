@@ -7,15 +7,16 @@ export const dynamic="force-dynamic";
 const headers={"Cache-Control":"no-store, private"};
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
 class Problem extends Error {constructor(message:string,public code=400){super(message)}}
-function admin(){
- const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+function sessionDb(token:string){
+ const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
  if(!url||!key||!process.env.PACKING_ALLOWED_EMAILS)throw new Problem("La mesa de empaque todavía no está configurada.",503);
- return createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false}});
+ return createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false},global:{headers:{Authorization:"Bearer "+token}}});
 }
-type Db=ReturnType<typeof admin>;
+type Db=ReturnType<typeof sessionDb>;
 async function authorize(req:NextRequest){
- const db=admin(); const token=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+ const token=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)throw new Problem("Ingresá con tu cuenta de trabajo.",401);
+ const db=sessionDb(token);
  const {data,error}=await db.auth.getUser(token);
  const emails=(process.env.PACKING_ALLOWED_EMAILS??"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  if(error||!data.user?.email||!emails.includes(data.user.email.toLowerCase()))throw new Problem("Cuenta no autorizada para empaque.",403);
