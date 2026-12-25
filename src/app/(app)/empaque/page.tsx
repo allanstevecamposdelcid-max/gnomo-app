@@ -7,7 +7,7 @@ import type {BoxCheck,PackingLine,PackingSale} from "@/lib/packing";
 type Summary={id:string;order:string;client:string;guide:string;status:string;date:string;qty:number;packed:boolean};
 type Detail={sale:PackingSale;lines:PackingLine[];fingerprint:string;counts:Record<string,number>;version:string|null;packedAt:string|null;box:BoxCheck|null;reasons:string[]};
 export default function Empaque(){
- const [testMode,setTestMode]=useState(false);const [connectionNotice,setConnectionNotice]=useState("");const [connectionLoading,setConnectionLoading]=useState(false);const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+ const [dispatchMode,setDispatchMode]=useState(false);const [testMode,setTestMode]=useState(false);const [connectionNotice,setConnectionNotice]=useState("");const [connectionLoading,setConnectionLoading]=useState(false);const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  const [sales,setSales]=useState<Summary[]>([]);const [filter,setFilter]=useState<"all"|"pending"|"packed">("pending");const [search,setSearch]=useState("");const [selected,setSelected]=useState("");const [detail,setDetail]=useState<Detail|null>(null);const [label,setLabel]=useState(false);const [lastSync,setLastSync]=useState("");const [stale,setStale]=useState(true);
  const selectedRef=useRef("");const busyRef=useRef(false);const detailRef=useRef<Detail|null>(null);const detailPanel=useRef<HTMLElement>(null);
  useEffect(()=>{supabase.auth.getSession().then(({data})=>{setToken(data.session?.access_token??"");setAuthReady(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{setToken(session?.access_token??"");if(event==="PASSWORD_RECOVERY")setPasswordSetup(true)});return()=>subscription.unsubscribe()},[]);
@@ -41,12 +41,13 @@ export default function Empaque(){
  }
  if(!authReady)return <p>Cargando acceso…</p>;
  if(!token)return <form onSubmit={signIn} className="card max-w-md mx-auto p-6 space-y-4"><LockKeyhole/><h1 className="text-2xl font-semibold">Mesa de empaque</h1><p className="text-muted">Ingresá con tu cuenta de trabajo autorizada. Usá tu contraseña personal o pedí un enlace de acceso para crearla.</p><label className="block">Correo<input className="input w-full mt-1" type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label className="block">Contraseña<input className="input w-full mt-1" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<p role="alert" className="text-red-500">{error}</p>}{notice&&<p role="status" className="text-emerald-600">{notice}</p>}<button className="btn w-full" disabled={busy||!password}>Ingresar con contraseña</button><div className="border-t pt-4 space-y-3"><button type="button" className="btn w-full" onClick={()=>sendLink()} disabled={busy||!email.trim()}>Enviarme enlace de acceso por correo</button><button type="button" className="btn w-full" onClick={()=>sendLink(true)} disabled={busy||!email.trim()}>Crear o restablecer contraseña por correo</button></div></form>;
+ if(dispatchMode)return <DispatchWorkflow token={token} onBack={()=>setDispatchMode(false)}/>;
  if(testMode)return <ShippingWorkflowTest onBack={()=>setTestMode(false)}/>;
  const q=search.trim().toLowerCase();const shown=sales.filter(s=>(!q||[s.guide,s.order,s.client].some(v=>v.toLowerCase().includes(q)))&&(filter==="all"||filter==="pending"&&!s.packed||filter==="packed"&&s.packed));
  const total=detail?.lines.reduce((n,l)=>n+l.qty,0)??0;const done=detail?.lines.reduce((n,l)=>n+(detail.counts[l.id]??0),0)??0;
  const locked=busy||stale||!detail||!!detail.reasons.length||!detail.box?.ok;
  return <div className="max-w-6xl mx-auto space-y-4 pb-8">
- <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn bg-amber-100 text-amber-900" onClick={()=>setTestMode(true)}>Probar guías automáticas</button><button className="btn" disabled={connectionLoading} onClick={checkBoxfulConnection}>{connectionLoading?"Comprobando…":"Verificar conexión Boxful"}</button><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
+ <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn bg-emerald-700 text-white" onClick={()=>setDispatchMode(true)}>Pedidos sin guía · piloto</button><button className="btn bg-amber-100 text-amber-900" onClick={()=>setTestMode(true)}>Probar guías automáticas</button><button className="btn" disabled={connectionLoading} onClick={checkBoxfulConnection}>{connectionLoading?"Comprobando…":"Verificar conexión Boxful"}</button><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
  {connectionNotice&&<div role="status" className="card p-3">{connectionNotice}</div>}
  {notice&&<p role="status" className="card p-3 text-emerald-600">{notice}</p>}
  {passwordSetup&&<form onSubmit={savePassword} className="card p-4 space-y-3 max-w-md"><label className="block">Nueva contraseña (12 caracteres mínimo)<input className="input w-full mt-1" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><button type="submit" className="btn" disabled={busy||newPassword.length<12}>Guardar contraseña</button></form>}
@@ -204,4 +205,86 @@ function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
  </section></div>
  <p className="text-sm text-muted">Esta cola es temporal en este navegador. La integración real requerirá guardar una única referencia y guía por venta y consultar Boxful antes de reintentar.</p>
  </div>
+}
+
+type Area = {id:string;name:string;levelKey:string;parentId:string};
+type City = {id:string;name:string;latitude:number;longitude:number};
+type Region = {id:string;name:string;Cities:City[]};
+type Pickup = {id:string;address:string;referencePoint?:string;alias?:string;clientId:string;latitude:number;longitude:number;stateId:string;cityId:string};
+type Item = {id:string;name:string;size:string;qty:number;price:number};
+type ShipmentOrder = {
+ reference:string;firstName:string;lastName:string;email:string;phone:string;stateId:string;cityId:string;areaId:string;address:string;referencePoint:string;
+ latitude:number;longitude:number;pickupDate:string;width:number;height:number;length:number;weight:number;payment:"contra_entrega"|"pagado";items:Item[];
+};
+type ForzaQuote = {id:string;name:string;price:number;codCommissionPercentage:number;estimatedDelivery?:string};
+type Context = {pickup:Pickup;regions:Region[];areas:Area[]};
+
+type DispatchProduct={id:string;name:string;price:number;stock:number;base:{name:string;stock:number}|null};
+type DispatchJob={id:string;reference:string;sale_id:string;payload:ShipmentOrder;state:string;counts:Record<string,number>;quote_price:number;guide:string|null;label_url:string|null};
+function emptyDispatch():ShipmentOrder{return {reference:"",firstName:"",lastName:"",email:"",phone:"",stateId:"",cityId:"",areaId:"",address:"",referencePoint:"",latitude:0,longitude:0,pickupDate:"",width:0,height:0,length:0,weight:0,payment:"contra_entrega",items:[]}}
+function DispatchWorkflow({token,onBack}:{token:string;onBack:()=>void}){
+ const [order,setOrder]=useState<ShipmentOrder>(emptyDispatch);const [regions,setRegions]=useState<Region[]>([]);const [areas,setAreas]=useState<Area[]>([]);const [products,setProducts]=useState<DispatchProduct[]>([]);const [jobs,setJobs]=useState<DispatchJob[]>([]);
+ const [pilot,setPilot]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [search,setSearch]=useState("");const [active,setActive]=useState("");const [review,setReview]=useState(false);const [quote,setQuote]=useState<{quote:ForzaQuote;amounts:{subtotal:number;shipping:number;codAmount:number}}|null>(null);
+ const [positionConfirmed,setPositionConfirmed]=useState(false);
+ const request=useCallback(async(body?:unknown,catalog=false)=>{const r=await fetch("/api/empaque?dispatch=1"+(catalog?"&catalog=1":""),{method:body?"POST":"GET",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error??"No se pudo conectar");return d},[token]);
+ const load=useCallback(async()=>{setBusy(true);try{const d=await request(undefined,true);setJobs(d.jobs);setRegions(d.regions);setAreas(d.areas);setProducts(d.products);setPilot(d.pilot);setError("")}catch(e){setError((e as Error).message)}finally{setBusy(false)}},[request]);
+ useEffect(()=>{void load()},[load]);
+ function field<K extends keyof ShipmentOrder>(k:K,v:ShipmentOrder[K]){setOrder(p=>({...p,[k]:v}));setQuote(null)}
+ function line(id:string,patch:Partial<Item>){field("items",order.items.map(i=>i.id===id?{...i,...patch}:i))}
+ const areaChoices=areas.filter(a=>a.parentId===order.cityId);
+ const cityChoices=regions.find(r=>r.id===order.stateId)?.Cities??[];
+ const current=jobs.find(j=>j.id===active);const total=current?.payload.items.reduce((n,l)=>n+l.qty,0)??0;const done=current?.payload.items.reduce((n,l)=>n+(current.counts[l.id]??0),0)??0;
+ function product(p:DispatchProduct){const prior=order.items.find(i=>i.id===p.id);const size=(p.name.match(/(?:^|[\s(/-])(XXXL|XXL|XL|XS|S|M|L)\)?\s*$/i)?.[1]||p.base?.name.match(/(?:^|[\s(/-])(XXXL|XXL|XL|XS|S|M|L)\)?\s*$/i)?.[1]||"").toUpperCase();if(prior){line(p.id,{qty:prior.qty+1});return}field("items",[...order.items,{id:p.id,name:p.name,size,qty:1,price:Number(p.price)}]);setSearch("")}
+ async function run(action:"quote"|"register"|"counts"|"issue",counts?:Record<string,number>){
+ if(busy)return;setBusy(true);setError("");
+ try{
+ if(action==="quote"||action==="register"){
+  if(!positionConfirmed)throw Error("Confirmá que la ubicación y dirección son correctas.");
+  const d=await request({action,order,quotePrice:quote?.quote.price});
+  if(action==="quote")setQuote(d);else{setJobs(p=>[d.job,...p.filter(j=>j.id!==d.job.id)]);setActive(d.job.id);setReview(false);setOrder(emptyDispatch());setQuote(null);setPositionConfirmed(false);}
+ }else{
+  if(!current)throw Error("Seleccioná un pedido.");
+  const d=await request({action,jobId:current.id,counts:counts??current.counts,reviewed:review});
+  setJobs(p=>p.map(j=>j.id===d.job.id?d.job:j));if(action==="counts")setReview(false);
+ }
+ }catch(e){setError((e as Error).message);if(action==="issue"){try{const d=await request();setJobs(d.jobs)}catch{}}}finally{setBusy(false)}
+ }
+ return <div className="max-w-6xl mx-auto space-y-4 pb-12">
+ <div className="flex justify-between items-center gap-2"><div><h1 className="text-2xl font-bold">Pedidos sin guía</h1><p className="text-muted">Piloto de Forza · una sola venta, una sola guía</p></div><button className="btn" onClick={onBack}>Volver a empaque</button></div>
+ {!pilot&&<p className="p-3 rounded-xl bg-amber-100 text-amber-950 font-medium">Podés consultar catálogo, destinos y cotizar. El registro y la emisión real permanecen desactivados hasta autorizar el primer pedido real.</p>}
+ {error&&<p role="alert" className="p-3 border border-red-500 text-red-600 rounded-xl">{error}</p>}
+ <button className="btn" onClick={load} disabled={busy}>Actualizar pedidos</button>
+ <div className="grid md:grid-cols-2 gap-4 items-start">
+ <form className="card p-4 space-y-3" onSubmit={e=>{e.preventDefault();void run("quote")}}>
+ <h2 className="text-lg font-bold">1. Nueva venta pendiente de guía</h2>
+ <label className="block">Referencia única (pedido WhatsApp)<input className="input w-full" placeholder="WA-001" value={order.reference} onChange={e=>field("reference",e.target.value)} required/></label>
+ <div className="grid grid-cols-2 gap-2"><label>Nombre<input className="input w-full" value={order.firstName} onChange={e=>field("firstName",e.target.value)} required/></label><label>Apellido<input className="input w-full" value={order.lastName} onChange={e=>field("lastName",e.target.value)} required/></label></div>
+ <div className="grid grid-cols-2 gap-2"><label>Teléfono<input className="input w-full" inputMode="tel" value={order.phone} onChange={e=>field("phone",e.target.value.replace(/\s/g,""))} required/></label><label>Correo cliente<input className="input w-full" type="email" value={order.email} onChange={e=>field("email",e.target.value)} required/></label></div>
+ <label className="block">Departamento<select className="input w-full" value={order.stateId} onChange={e=>{setOrder(p=>({...p,stateId:e.target.value,cityId:"",areaId:"",latitude:0,longitude:0}));setQuote(null);setPositionConfirmed(false)}} required><option value="">Elegir</option>{regions.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+ <label className="block">Municipio<select className="input w-full" value={order.cityId} onChange={e=>{const c=cityChoices.find(v=>v.id===e.target.value);setOrder(p=>({...p,cityId:e.target.value,areaId:"",latitude:c?.latitude??0,longitude:c?.longitude??0}));setQuote(null);setPositionConfirmed(false)}} required><option value="">Elegir</option>{cityChoices.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+ <label className="block">Poblado / zona<select className="input w-full" value={order.areaId} onChange={e=>{field("areaId",e.target.value);setPositionConfirmed(false)}} required><option value="">Elegir opción de Boxful</option>{areaChoices.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+ <label className="block">Dirección completa<input className="input w-full" value={order.address} onChange={e=>{field("address",e.target.value);setPositionConfirmed(false)}} required/></label>
+ <label className="block">Referencia de entrega<input className="input w-full" value={order.referencePoint} onChange={e=>{field("referencePoint",e.target.value);setPositionConfirmed(false)}} required/></label>
+ <details className="card p-2"><summary>Ubicación del destino (coordenadas)</summary><p className="text-sm text-muted">Se cargan las coordenadas de referencia del municipio; revisalas y reemplazalas por el pin correcto si es necesario.</p><div className="grid grid-cols-2 gap-2"><label>Latitud<input className="input w-full" type="number" step="any" value={order.latitude||""} onChange={e=>{field("latitude",Number(e.target.value));setPositionConfirmed(false)}} required/></label><label>Longitud<input className="input w-full" type="number" step="any" value={order.longitude||""} onChange={e=>{field("longitude",Number(e.target.value));setPositionConfirmed(false)}} required/></label></div></details>
+ <label className="flex gap-2"><input type="checkbox" checked={positionConfirmed} onChange={e=>{setPositionConfirmed(e.target.checked);setQuote(null)}}/>Confirmo la ubicación y dirección de entrega del cliente.</label>
+ <label className="block">Fecha y hora de recolección (Guatemala)<input className="input w-full" type="datetime-local" value={order.pickupDate.slice(0,16)} onChange={e=>field("pickupDate",e.target.value?e.target.value+":00-06:00":"")} required/></label>
+ <div className="grid grid-cols-2 gap-2">{(["weight","width","height","length"] as const).map((k,i)=><label key={k}>{["Peso (lb)","Ancho (cm)","Alto (cm)","Largo (cm)"][i]}<input className="input w-full" type="number" step="0.1" min="0.1" value={order[k]||""} onChange={e=>field(k,Number(e.target.value))} required/></label>)}</div>
+ <label className="block">Pago<select className="input w-full" value={order.payment} onChange={e=>field("payment",e.target.value as ShipmentOrder["payment"])}><option value="contra_entrega">Contra entrega</option><option value="pagado">Ya pagado</option></select></label>
+ <h3 className="font-semibold">Productos del inventario</h3>
+ <input className="input w-full" placeholder="Buscar producto" value={search} onChange={e=>setSearch(e.target.value)}/>
+ {search.trim()&&<div className="max-h-40 overflow-y-auto space-y-1">{products.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0,20).map(p=><button className="btn w-full justify-start text-left" key={p.id} type="button" onClick={()=>product(p)}>{p.name} · Q{p.price} · {p.base?.stock??p.stock} disponibles</button>)}</div>}
+ {order.items.map(i=><div className="card p-2" key={i.id}><b>{i.name}</b><div className="grid grid-cols-3 gap-2"><label>Talla<input className="input w-full" value={i.size} onChange={e=>line(i.id,{size:e.target.value})} required/></label><label>Unidades<input className="input w-full" type="number" min="1" value={i.qty} onChange={e=>line(i.id,{qty:Number(e.target.value)})} required/></label><label>Precio Q<input className="input w-full" type="number" min="0.01" step="0.01" value={i.price} onChange={e=>line(i.id,{price:Number(e.target.value)})} required/></label></div><button type="button" className="text-red-600 text-sm" onClick={()=>field("items",order.items.filter(j=>j.id!==i.id))}>Quitar</button></div>)}
+ <button className="btn w-full justify-center" disabled={busy||!order.items.length}>Cotizar en Forza (no crea guía)</button>
+ {quote&&<div className="card p-3"><b>Forza · costo de courier Q{quote.quote.price}</b><p>Mercadería Q{quote.amounts.subtotal.toFixed(2)} · envío cliente Q{quote.amounts.shipping.toFixed(2)} · cobro guía Q{quote.amounts.codAmount.toFixed(2)}</p><button type="button" className="btn w-full mt-2 bg-emerald-700 text-white justify-center" disabled={!pilot||busy} onClick={()=>run("register")}>Registrar venta y enviar a empaque</button></div>}
+ </form>
+ <section className="card p-4 space-y-3"><h2 className="text-lg font-bold">2. Empacar y emitir guía</h2>
+ {jobs.map(j=><button type="button" className={"card p-3 text-left block w-full "+(active===j.id?"ring-2 ring-emerald-600":"")} key={j.id} onClick={()=>{setActive(j.id);setReview(false)}}><b>{j.payload.firstName} {j.payload.lastName}</b><p>{j.reference} · {j.guide||({draft:"Pendiente de empaque",creating:"Emisión en proceso",uncertain:"Revisar Boxful",created:"Emitida"}[j.state]??j.state)}</p></button>)}
+ {!jobs.length&&<p className="text-muted">Sin pedidos del nuevo flujo. Las ventas anteriores no aparecen aquí ni se modificarán.</p>}
+ {current&&<div className="space-y-3 border-t pt-3"><h3 className="font-bold">{current.reference} · {current.payload.firstName} {current.payload.lastName}</h3><p>{current.payload.address} · {current.payload.referencePoint}</p><b>{done}/{total} prendas verificadas</b>
+ {current.payload.items.map(i=><div key={i.id} className="flex justify-between items-center gap-2 border-b py-3"><div><b>{i.name}</b><p>Talla {i.size} · {i.qty} ud.</p></div><div className="flex items-center gap-2"><button className="btn min-h-11" disabled={busy||current.state!=="draft"||!(current.counts[i.id]||0)} onClick={()=>run("counts",{...current.counts,[i.id]:(current.counts[i.id]??0)-1})}>−</button><b>{current.counts[i.id]??0}/{i.qty}</b><button className="btn min-h-11" disabled={busy||current.state!=="draft"||current.counts[i.id]===i.qty} onClick={()=>run("counts",{...current.counts,[i.id]:(current.counts[i.id]??0)+1})}>+</button></div></div>)}
+ {current.state==="draft"&&<><label className="flex gap-2"><input type="checkbox" disabled={done!==total} checked={review} onChange={e=>setReview(e.target.checked)}/>Confirmo prendas, tallas, dirección y cobro.</label><button className="btn w-full min-h-12 bg-emerald-700 text-white justify-center" disabled={!pilot||busy||!review||done!==total||total===0} onClick={()=>run("issue")}>Confirmar empaque y crear guía real</button></>}
+ {current.state==="created"&&current.label_url&&<a className="btn w-full bg-emerald-700 text-white justify-center" href={current.label_url} target="_blank" rel="noopener">Abrir guía original de Forza · {current.guide}</a>}
+ {(current.state==="uncertain"||current.state==="creating")&&<p className="bg-amber-100 text-amber-950 p-3 rounded">Emisión bloqueada hasta verificar el historial de Boxful. No se reintenta automáticamente.</p>}
+ </div>}
+ </section></div></div>
 }
