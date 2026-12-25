@@ -6,7 +6,7 @@ import type {BoxCheck,PackingLine,PackingSale} from "@/lib/packing";
 type Summary={id:string;order:string;client:string;guide:string;status:string;date:string;qty:number;packed:boolean};
 type Detail={sale:PackingSale;lines:PackingLine[];fingerprint:string;counts:Record<string,number>;version:string|null;packedAt:string|null;box:BoxCheck|null;reasons:string[]};
 export default function Empaque(){
- const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+ const [testMode,setTestMode]=useState(false);const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  const [sales,setSales]=useState<Summary[]>([]);const [filter,setFilter]=useState<"all"|"pending"|"packed">("pending");const [search,setSearch]=useState("");const [selected,setSelected]=useState("");const [detail,setDetail]=useState<Detail|null>(null);const [label,setLabel]=useState(false);const [lastSync,setLastSync]=useState("");const [stale,setStale]=useState(true);
  const selectedRef=useRef("");const busyRef=useRef(false);const detailRef=useRef<Detail|null>(null);const detailPanel=useRef<HTMLElement>(null);
  useEffect(()=>{supabase.auth.getSession().then(({data})=>{setToken(data.session?.access_token??"");setAuthReady(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{setToken(session?.access_token??"");if(event==="PASSWORD_RECOVERY")setPasswordSetup(true)});return()=>subscription.unsubscribe()},[]);
@@ -34,11 +34,12 @@ export default function Empaque(){
  }
  if(!authReady)return <p>Cargando acceso…</p>;
  if(!token)return <form onSubmit={signIn} className="card max-w-md mx-auto p-6 space-y-4"><LockKeyhole/><h1 className="text-2xl font-semibold">Mesa de empaque</h1><p className="text-muted">Ingresá con tu cuenta de trabajo autorizada. Usá tu contraseña personal o pedí un enlace de acceso para crearla.</p><label className="block">Correo<input className="input w-full mt-1" type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label className="block">Contraseña<input className="input w-full mt-1" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<p role="alert" className="text-red-500">{error}</p>}{notice&&<p role="status" className="text-emerald-600">{notice}</p>}<button className="btn w-full" disabled={busy||!password}>Ingresar con contraseña</button><div className="border-t pt-4 space-y-3"><button type="button" className="btn w-full" onClick={()=>sendLink()} disabled={busy||!email.trim()}>Enviarme enlace de acceso por correo</button><button type="button" className="btn w-full" onClick={()=>sendLink(true)} disabled={busy||!email.trim()}>Crear o restablecer contraseña por correo</button></div></form>;
+ if(testMode)return <ShippingWorkflowTest onBack={()=>setTestMode(false)}/>;
  const q=search.trim().toLowerCase();const shown=sales.filter(s=>(!q||[s.guide,s.order,s.client].some(v=>v.toLowerCase().includes(q)))&&(filter==="all"||filter==="pending"&&!s.packed||filter==="packed"&&s.packed));
  const total=detail?.lines.reduce((n,l)=>n+l.qty,0)??0;const done=detail?.lines.reduce((n,l)=>n+(detail.counts[l.id]??0),0)??0;
  const locked=busy||stale||!detail||!!detail.reasons.length||!detail.box?.ok;
  return <div className="max-w-6xl mx-auto space-y-4 pb-8">
- <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
+ <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn bg-amber-100 text-amber-900" onClick={()=>setTestMode(true)}>Probar guías automáticas</button><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
  {notice&&<p role="status" className="card p-3 text-emerald-600">{notice}</p>}
  {passwordSetup&&<form onSubmit={savePassword} className="card p-4 space-y-3 max-w-md"><label className="block">Nueva contraseña (12 caracteres mínimo)<input className="input w-full mt-1" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><button type="submit" className="btn" disabled={busy||newPassword.length<12}>Guardar contraseña</button></form>}
  <div className="card p-4 flex flex-wrap gap-4 items-center justify-between"><div><b>{sales.filter(s=>s.status==="pendiente"&&!s.packed).length} por empacar · {sales.filter(s=>s.packed).length} empacados</b><p className="text-sm text-muted">{lastSync?"Última consulta: "+new Date(lastSync).toLocaleTimeString("es-GT"):"Sin sincronizar"} · actualización cada 15 segundos</p></div><button className="btn" onClick={sync} disabled={busy}><RefreshCw size={16}/> Actualizar</button></div>
@@ -60,4 +61,101 @@ export default function Empaque(){
  <button className="btn w-full min-h-12 bg-emerald-700 text-white justify-center" disabled={locked||total===0||done!==total||!label} onClick={()=>change("finish",detail.counts)}><PackageCheck size={20}/> Confirmar empaque</button></>}
  </>}
  </section></div></div>
+}
+
+// Isolated preview: no call to Boxful or Supabase, no real guide, sale or stock mutation.
+// The production adapter will require authenticated quote/create APIs and a durable idempotency ledger.
+type DemoItem={id:number;name:string;size:string;qty:number;price:number};
+type DemoInput={reference:string;customer:string;phone:string;department:string;municipality:string;zone:string;address:string;weight:number;payment:"contra_entrega"|"pagado";items:DemoItem[]};
+type DemoOrder={input:DemoInput;guide:string;subtotal:number;shipping:number;collect:number;counts:Record<number,number>;confirmed:boolean};
+function demoQuote(input:DemoInput){
+ const money=(v:number)=>Math.round(v*100)/100;
+ const total=money(input.items.reduce((n,l)=>n+money(l.qty*l.price),0));
+ const shipping=total>=300?0:35;
+ return {subtotal:total,shipping,collect:input.payment==="contra_entrega"?money(total+shipping):0};
+}
+function demoValidate(input:DemoInput){
+ if(!input.reference.trim()||!input.customer.trim()||!/^\d{8}$/.test(input.phone.replace(/\s/g,""))||!input.department.trim()||!input.municipality.trim()||!input.zone.trim()||!input.address.trim())return "Completá la referencia, nombre, teléfono de 8 dígitos, departamento, municipio, zona y dirección.";
+ if(!Number.isFinite(input.weight)||input.weight<=0)return "Indicá el peso del paquete en libras.";
+ if(!input.items.length||input.items.some(l=>!l.name.trim()||!l.size.trim()||!Number.isInteger(l.qty)||l.qty<=0||!Number.isFinite(l.price)||l.price<=0))return "Cada producto debe tener diseño, talla (o N/A si no aplica), cantidad y precio válidos.";
+ return "";
+}
+function demoCreate(input:DemoInput,existing:DemoOrder[]):DemoOrder{
+ const error=demoValidate(input);if(error)throw Error(error);
+ const normalized={...input,reference:input.reference.trim().toUpperCase(),items:input.items.map(i=>({...i}))};
+ const prior=existing.find(o=>o.input.reference===normalized.reference);
+ if(prior){if(JSON.stringify(prior.input)!==JSON.stringify(normalized))throw Error("Esta referencia ya existe con datos distintos. No se crea otra guía.");return prior;}
+ return {input:normalized,guide:"PRUEBA-"+normalized.reference, ...demoQuote(normalized),counts:{},confirmed:false};
+}
+function demoCanPrint(o:DemoOrder){return o.confirmed&&o.input.items.length>0&&o.input.items.every(l=>o.counts[l.id]===l.qty);}
+function demoInitial():DemoInput{return {reference:"001",customer:"Cliente ficticio",phone:"00000000",department:"Santa Rosa",municipality:"Santa Rosa de Lima",zone:"Aldea Amberes",address:"Dirección de prueba, no enviar",weight:1,payment:"contra_entrega",items:[{id:1,name:"Playera manga larga (ejemplo)",size:"M",qty:1,price:165},{id:2,name:"Playera doble manga (ejemplo)",size:"S",qty:1,price:150}]}}
+
+function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
+ const [input,setInput]=useState<DemoInput>(demoInitial);
+ const [orders,setOrders]=useState<DemoOrder[]>([]);
+ const [selected,setSelected]=useState("");
+ const [review,setReview]=useState(false);
+ const [message,setMessage]=useState("");
+ const [err,setErr]=useState("");
+ const current=orders.find(o=>o.input.reference===selected);
+ const quote=demoQuote(input);
+ const verified=current?.input.items.reduce((n,l)=>n+(current.counts[l.id]||0),0)??0;
+ const units=current?.input.items.reduce((n,l)=>n+l.qty,0)??0;
+ const canPrint=current?demoCanPrint(current):false;
+ function field<K extends keyof DemoInput>(key:K,value:DemoInput[K]){setInput(p=>({...p,[key]:value}));setErr("");}
+ function line(id:number,patch:Partial<DemoItem>){setInput(p=>({...p,items:p.items.map(l=>l.id===id?{...l,...patch}:l)}));setErr("");}
+ function choose(ref:string){setSelected(ref);setReview(false);setMessage("");setErr("");}
+ function save(e:React.FormEvent){e.preventDefault();setErr("");setMessage("");try{
+  const o=demoCreate(input,orders);
+  if(orders.includes(o))setMessage("Reintento protegido: se conserva la misma guía "+o.guide+".");
+  else {setOrders(p=>[o,...p]);setMessage("Venta simulada registrada. Guía generada automáticamente, lista para empacar.");}
+  setSelected(o.input.reference);setReview(false);
+ }catch(e){setErr((e as Error).message)}}
+ function count(id:number,delta:number){if(!current||current.confirmed)return;setReview(false);setOrders(p=>p.map(o=>{if(o.input.reference!==selected||o.confirmed)return o;const item=o.input.items.find(i=>i.id===id);return item?{...o,counts:{...o.counts,[id]:Math.max(0,Math.min(item.qty,(o.counts[id]??0)+delta))}}:o}));}
+ function confirm(){if(!current||!review||units===0||verified!==units)return;setOrders(p=>p.map(o=>o.input.reference===selected&&o.input.items.every(l=>o.counts[l.id]===l.qty)?{...o,confirmed:true}:o));}
+ return <div className="max-w-4xl mx-auto space-y-4 pb-10">
+ <style>{`@media print{body *{visibility:hidden!important}.packing-test-label,.packing-test-label *{visibility:visible!important}.packing-test-label{display:block!important;position:absolute;top:0;left:0;width:100%;padding:15mm;background:white!important;color:black!important}} @media screen{.packing-test-label{display:none}}`}</style>
+ <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold text-amber-600 uppercase tracking-wider">Modo de prueba</p><h1 className="text-2xl font-bold">Guías automáticas y empaque</h1></div><button className="btn" onClick={onBack}>Volver a pedidos reales</button></div>
+ <p className="rounded-xl bg-amber-100 text-amber-950 p-3 font-medium">Usá únicamente datos ficticios. Esta prueba no registra ventas reales, no modifica stock y no crea envíos en Boxful. Las guías de prueba no son válidas para despachar.</p>
+ <div className="grid md:grid-cols-2 gap-4 items-start">
+ <form onSubmit={save} className="card p-4 space-y-4">
+ <h2 className="font-bold text-lg">1. Nueva venta (prueba)</h2>
+ <label className="block text-sm">Referencia única del pedido<input className="input w-full mt-1" value={input.reference} onChange={e=>field("reference",e.target.value)}/></label>
+ <label className="block text-sm">Cliente<input className="input w-full mt-1" value={input.customer} onChange={e=>field("customer",e.target.value)}/></label>
+ <label className="block text-sm">Teléfono<input className="input w-full mt-1" inputMode="tel" value={input.phone} onChange={e=>field("phone",e.target.value)}/></label>
+ <div className="grid grid-cols-2 gap-2">
+ <label className="block text-sm">Departamento<input className="input w-full mt-1" value={input.department} onChange={e=>field("department",e.target.value)}/></label>
+ <label className="block text-sm">Municipio<input className="input w-full mt-1" value={input.municipality} onChange={e=>field("municipality",e.target.value)}/></label>
+ </div>
+ <label className="block text-sm">Zona / aldea / sector<input className="input w-full mt-1" value={input.zone} onChange={e=>field("zone",e.target.value)}/></label>
+ <label className="block text-sm">Dirección y referencia<input className="input w-full mt-1" value={input.address} onChange={e=>field("address",e.target.value)}/></label>
+ <div className="grid grid-cols-2 gap-2"><label className="block text-sm">Peso (lb)<input className="input w-full mt-1" type="number" min="0.1" step="0.1" value={input.weight} onChange={e=>field("weight",Number(e.target.value))}/></label><label className="block text-sm">Pago<select className="input w-full mt-1" value={input.payment} onChange={e=>field("payment",e.target.value as DemoInput["payment"])}><option value="contra_entrega">Contra entrega</option><option value="pagado">Ya pagado</option></select></label></div>
+ <h3 className="font-semibold">Productos del pedido</h3>
+ {input.items.map(l=><div key={l.id} className="rounded-xl border p-3 space-y-2">
+ <label className="block text-sm">Diseño<input className="input w-full mt-1" value={l.name} onChange={e=>line(l.id,{name:e.target.value})}/></label>
+ <div className="grid grid-cols-3 gap-2"><label className="block text-sm">Talla<input className="input w-full" value={l.size} onChange={e=>line(l.id,{size:e.target.value})}/></label><label className="block text-sm">Cantidad<input className="input w-full" type="number" min={1} value={l.qty} onChange={e=>line(l.id,{qty:Number(e.target.value)})}/></label><label className="block text-sm">Precio Q<input className="input w-full" type="number" min="0.01" step="0.01" value={l.price} onChange={e=>line(l.id,{price:Number(e.target.value)})}/></label></div>
+ <button type="button" className="text-sm text-red-600" onClick={()=>field("items",input.items.filter(i=>i.id!==l.id))}>Quitar producto</button></div>)}
+ <button type="button" className="btn w-full" onClick={()=>field("items",[...input.items,{id:Math.max(0,...input.items.map(i=>i.id))+1,name:"",size:"",qty:1,price:0}])}>+ Agregar producto</button>
+ <div className="rounded-xl bg-[rgb(var(--card-soft))] p-3 space-y-1"><p>Mercadería (contabilidad): Q{quote.subtotal.toFixed(2)}</p><p>Envío al cliente: Q{quote.shipping.toFixed(2)}</p><p className="font-bold">Cobro en guía: Q{quote.collect.toFixed(2)}</p></div>
+ {err&&<p role="alert" className="text-red-600">{err}</p>}
+ <button className="btn bg-emerald-700 text-white w-full min-h-12 justify-center" type="submit">Registrar venta y generar guía de prueba</button>
+ </form>
+ <section className="card p-4 space-y-4">
+ <h2 className="font-bold text-lg">2. Mesa de empaque (prueba)</h2>
+ {message&&<p role="status" className="text-emerald-600 font-semibold">{message}</p>}
+ {orders.map(o=><button type="button" className={"card block p-3 w-full text-left "+(selected===o.input.reference?"ring-2 ring-emerald-600":"")} key={o.input.reference} onClick={()=>choose(o.input.reference)}><b>{o.input.customer}</b><p className="font-mono text-sm">{o.guide} · {o.confirmed?"Empacado":"Por empacar"}</p></button>)}
+ {!current?<p className="text-muted">Al registrar una venta aparecerá aquí sin volver a escribirla.</p>:<>
+ <div className="border-t pt-3"><p className="font-semibold">{current.input.customer}</p><p>{current.input.municipality}, {current.input.department}</p><p className="font-mono">{current.guide} · Forza simulada</p><p>Cobro Q{current.collect.toFixed(2)}</p></div>
+ <p className="font-bold">{verified} / {units} prendas verificadas</p>
+ <div className="h-2 rounded bg-gray-200 overflow-hidden"><div className="bg-emerald-600 h-full" style={{width:units?100*verified/units+"%":"0%"}}/></div>
+ {current.input.items.map(l=><div key={l.id} className="flex items-center justify-between gap-2 border-b pb-3"><div className="min-w-0"><b className="break-words">{l.name}</b><p>Talla {l.size} · {l.qty} ud.</p></div><div className="flex items-center gap-2 shrink-0"><button className="btn min-h-11 min-w-11" aria-label={"Quitar unidad "+l.name} disabled={current.confirmed||!(current.counts[l.id]||0)} onClick={()=>count(l.id,-1)}>−</button><b>{current.counts[l.id]||0}/{l.qty}</b><button className="btn min-h-11 min-w-11" aria-label={"Verificar "+l.name} disabled={current.confirmed||current.counts[l.id]===l.qty} onClick={()=>count(l.id,1)}>+</button></div></div>)}
+ {!current.confirmed&&<><label className="flex gap-2 items-start"><input type="checkbox" className="size-5" disabled={verified!==units} checked={review} onChange={e=>setReview(e.target.checked)}/>Revisé todos los diseños, tallas y cantidades para el cliente correcto.</label><button type="button" className="btn w-full min-h-12" disabled={verified!==units||!review} onClick={confirm}>Confirmar empaque</button></>}
+ <h2 className="font-bold text-lg">3. Imprimir guía</h2>
+ <p className={canPrint?"text-emerald-600 font-medium":"text-amber-600 font-medium"}>{canPrint?"Empaque confirmado. Etiqueta de prueba habilitada.":"🔒 Bloqueado hasta verificar y confirmar todas las prendas."}</p>
+ <button type="button" className="btn w-full min-h-12 bg-emerald-700 text-white justify-center" disabled={!canPrint} onClick={()=>{if(canPrint)window.print()}}>Imprimir guía de prueba</button>
+ {canPrint&&<div className="packing-test-label"><h1>PRUEBA — NO VÁLIDA PARA ENVÍO</h1><p>{current.guide}</p><p>{current.input.customer} · {current.input.phone}</p><p>{current.input.address}, {current.input.zone}, {current.input.municipality}, {current.input.department}</p><p>{current.input.weight} lb · cobro Q{current.collect.toFixed(2)}</p>{current.input.items.map(l=><p key={l.id}>{l.qty} × {l.name} / {l.size}</p>)}<p>SIMULACIÓN. NO ES UNA GUÍA BOXFUL NI FORZA.</p></div>}
+ </>}
+ </section></div>
+ <p className="text-sm text-muted">Esta cola es temporal en este navegador. La integración real requerirá guardar una única referencia y guía por venta y consultar Boxful antes de reintentar.</p>
+ </div>
 }
