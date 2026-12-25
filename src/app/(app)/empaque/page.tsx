@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
+import {jsPDF} from "jspdf";
 import {PackageCheck,RefreshCw,Search,AlertTriangle,LockKeyhole} from "lucide-react";
 import {supabase} from "@/lib/supabaseClient";
 import type {BoxCheck,PackingLine,PackingSale} from "@/lib/packing";
@@ -88,6 +89,26 @@ function demoCreate(input:DemoInput,existing:DemoOrder[]):DemoOrder{
  return {input:normalized,guide:"PRUEBA-"+normalized.reference, ...demoQuote(normalized),counts:{},confirmed:false};
 }
 function demoCanPrint(o:DemoOrder){return o.confirmed&&o.input.items.length>0&&o.input.items.every(l=>o.counts[l.id]===l.qty);}
+function demoPdf(o:DemoOrder){
+ const doc=new jsPDF({format:"a6",unit:"mm"});
+ const width=105, margin=8; let y=12;
+ function add(text:string,size=10,bold=false){
+  doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(size);
+  for(const row of doc.splitTextToSize(text,width-2*margin) as string[]){
+   if(y>137){doc.addPage();y=12;doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(165,28,28);doc.text("PRUEBA - NO VÁLIDA PARA ENVÍO",margin,y);y+=8;doc.setTextColor(0);doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(size);}
+   doc.text(row,margin,y);y+=size*0.43+1;
+  }
+ }
+ doc.setTextColor(165,28,28);add("PRUEBA - NO VÁLIDA PARA ENVÍO",12,true);doc.setTextColor(0);
+ add(o.guide,16,true);add("El Gnomo | Forza simulada",10);y+=3;
+ add("Cliente: "+o.input.customer,11,true);add("Teléfono: "+o.input.phone);
+ add(o.input.address+", "+o.input.zone+", "+o.input.municipality+", "+o.input.department);
+ add("Peso: "+o.input.weight+" lb | Cobro Q"+o.collect.toFixed(2),11,true);y+=3;
+ add("CONTENIDO VERIFICADO",10,true);
+ for(const l of o.input.items)add(l.qty+" x "+l.name+" / Talla "+l.size);
+ y+=3;doc.setTextColor(165,28,28);add("SIMULACIÓN. NO ES UNA GUÍA DE BOXFUL NI FORZA.",10,true);
+ return doc;
+}
 function demoInitial():DemoInput{return {reference:"001",customer:"Cliente ficticio",phone:"00000000",department:"Santa Rosa",municipality:"Santa Rosa de Lima",zone:"Aldea Amberes",address:"Dirección de prueba, no enviar",weight:1,payment:"contra_entrega",items:[{id:1,name:"Playera manga larga (ejemplo)",size:"M",qty:1,price:165},{id:2,name:"Playera doble manga (ejemplo)",size:"S",qty:1,price:150}]}}
 
 function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
@@ -102,6 +123,18 @@ function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
  const verified=current?.input.items.reduce((n,l)=>n+(current.counts[l.id]||0),0)??0;
  const units=current?.input.items.reduce((n,l)=>n+l.qty,0)??0;
  const canPrint=current?demoCanPrint(current):false;
+ const [pdf,setPdf]=useState<{guide:string;url:string}|null>(null);
+ const [pdfError,setPdfError]=useState("");
+ useEffect(()=>{
+  setPdf(null);setPdfError("");
+  if(!current||!demoCanPrint(current))return;
+  try{
+   const url=URL.createObjectURL(demoPdf(current).output("blob"));
+   setPdf({guide:current.guide,url});
+   return ()=>URL.revokeObjectURL(url);
+  }catch{setPdfError("No se pudo preparar el PDF. Volvé a seleccionar el pedido.")}
+ },[current]);
+ const readyPdf=canPrint&&pdf?.guide===current?.guide?pdf:null;
  function field<K extends keyof DemoInput>(key:K,value:DemoInput[K]){setInput(p=>({...p,[key]:value}));setErr("");}
  function line(id:number,patch:Partial<DemoItem>){setInput(p=>({...p,items:p.items.map(l=>l.id===id?{...l,...patch}:l)}));setErr("");}
  function choose(ref:string){setSelected(ref);setReview(false);setMessage("");setErr("");}
@@ -152,7 +185,12 @@ function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
  {!current.confirmed&&<><label className="flex gap-2 items-start"><input type="checkbox" className="size-5" disabled={verified!==units} checked={review} onChange={e=>setReview(e.target.checked)}/>Revisé todos los diseños, tallas y cantidades para el cliente correcto.</label><button type="button" className="btn w-full min-h-12" disabled={verified!==units||!review} onClick={confirm}>Confirmar empaque</button></>}
  <h2 className="font-bold text-lg">3. Imprimir guía</h2>
  <p className={canPrint?"text-emerald-600 font-medium":"text-amber-600 font-medium"}>{canPrint?"Empaque confirmado. Etiqueta de prueba habilitada.":"🔒 Bloqueado hasta verificar y confirmar todas las prendas."}</p>
- <button type="button" className="btn w-full min-h-12 bg-emerald-700 text-white justify-center" disabled={!canPrint} onClick={()=>{if(canPrint)window.print()}}>Imprimir guía de prueba</button>
+ {readyPdf?<div className="space-y-2">
+ <a href={readyPdf.url} target="_blank" rel="noopener" className="btn w-full min-h-12 bg-emerald-700 text-white justify-center">Abrir guía PDF para imprimir</a>
+ <a href={readyPdf.url} download={readyPdf.guide+".pdf"} className="btn w-full min-h-12 justify-center">Descargar guía PDF</a>
+ <p className="text-sm text-muted">En iPhone, abrí el PDF y tocá Compartir → Imprimir. Si la ventana integrada no lo abre, abrí esta página en Safari.</p>
+ </div>:<button type="button" className="btn w-full min-h-12 bg-emerald-700 text-white justify-center" disabled>{canPrint?"Preparando PDF…":"Imprimir guía de prueba"}</button>}
+ {pdfError&&<p role="alert" className="text-red-600">{pdfError}</p>}
  {canPrint&&<div className="packing-test-label"><h1>PRUEBA — NO VÁLIDA PARA ENVÍO</h1><p>{current.guide}</p><p>{current.input.customer} · {current.input.phone}</p><p>{current.input.address}, {current.input.zone}, {current.input.municipality}, {current.input.department}</p><p>{current.input.weight} lb · cobro Q{current.collect.toFixed(2)}</p>{current.input.items.map(l=><p key={l.id}>{l.qty} × {l.name} / {l.size}</p>)}<p>SIMULACIÓN. NO ES UNA GUÍA BOXFUL NI FORZA.</p></div>}
  </>}
  </section></div>
