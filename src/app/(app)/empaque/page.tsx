@@ -7,7 +7,7 @@ import type {BoxCheck,PackingLine,PackingSale} from "@/lib/packing";
 type Summary={id:string;order:string;client:string;guide:string;status:string;date:string;qty:number;packed:boolean};
 type Detail={sale:PackingSale;lines:PackingLine[];fingerprint:string;counts:Record<string,number>;version:string|null;packedAt:string|null;box:BoxCheck|null;reasons:string[]};
 export default function Empaque(){
- const [testMode,setTestMode]=useState(false);const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+ const [testMode,setTestMode]=useState(false);const [connectionNotice,setConnectionNotice]=useState("");const [connectionLoading,setConnectionLoading]=useState(false);const [token,setToken]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [passwordSetup,setPasswordSetup]=useState(false);const [newPassword,setNewPassword]=useState("");const [authReady,setAuthReady]=useState(false);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  const [sales,setSales]=useState<Summary[]>([]);const [filter,setFilter]=useState<"all"|"pending"|"packed">("pending");const [search,setSearch]=useState("");const [selected,setSelected]=useState("");const [detail,setDetail]=useState<Detail|null>(null);const [label,setLabel]=useState(false);const [lastSync,setLastSync]=useState("");const [stale,setStale]=useState(true);
  const selectedRef=useRef("");const busyRef=useRef(false);const detailRef=useRef<Detail|null>(null);const detailPanel=useRef<HTMLElement>(null);
  useEffect(()=>{supabase.auth.getSession().then(({data})=>{setToken(data.session?.access_token??"");setAuthReady(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{setToken(session?.access_token??"");if(event==="PASSWORD_RECOVERY")setPasswordSetup(true)});return()=>subscription.unsubscribe()},[]);
@@ -26,6 +26,12 @@ export default function Empaque(){
  async function sendLink(recovery=false){if(!email.trim()||busy)return;setBusy(true);setError("");setNotice("");const redirectTo=window.location.origin+"/empaque";const {error}=recovery?await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}):await supabase.auth.signInWithOtp({email:email.trim(),options:{shouldCreateUser:false,emailRedirectTo:redirectTo}});setBusy(false);if(error)setError(error.status===429?"Se alcanzó el límite temporal de correos. Usá el último enlace recibido o esperá antes de solicitar otro.":"No pudimos enviar el enlace. Verificá tu correo autorizado o probá más tarde.");else setNotice("Abrí el enlace más reciente desde tu correo (preferiblemente en Safari o Chrome). Al entrar podrás crear una contraseña personal.");}
  async function savePassword(e:React.FormEvent){e.preventDefault();if(newPassword.length<12||busy)return;setBusy(true);setError("");setNotice("");const {error}=await supabase.auth.updateUser({password:newPassword});setBusy(false);if(error){setNotice("No se pudo guardar la contraseña. Intentá otra vez.");return}setNewPassword("");setPasswordSetup(false);setNotice("Contraseña guardada. Ya podés ingresar con correo y contraseña.");}
  async function signIn(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});setPassword("");setBusy(false);if(error)setError("No se pudo ingresar. Revisá tu correo y contraseña de trabajo.")}
+ async function checkBoxfulConnection(){
+  setConnectionLoading(true);setConnectionNotice("");
+  try{const r=await request("?connection=boxful");setConnectionNotice(r.message+(r.connected?" · "+r.environment+" · "+r.pickupCount+" direcciones de recolección"+(r.amberes?" · Amberes encontrada":""):""));}
+  catch{setConnectionNotice("No se pudo comprobar la conexión.");}
+  finally{setConnectionLoading(false);}
+ }
  async function change(action:"save"|"finish"|"reopen",counts:Record<string,number>){
   if(!detail||stale||busyRef.current||detail.reasons.length)return;
   busyRef.current=true;setBusy(true);setError("");
@@ -40,7 +46,8 @@ export default function Empaque(){
  const total=detail?.lines.reduce((n,l)=>n+l.qty,0)??0;const done=detail?.lines.reduce((n,l)=>n+(detail.counts[l.id]??0),0)??0;
  const locked=busy||stale||!detail||!!detail.reasons.length||!detail.box?.ok;
  return <div className="max-w-6xl mx-auto space-y-4 pb-8">
- <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn bg-amber-100 text-amber-900" onClick={()=>setTestMode(true)}>Probar guías automáticas</button><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
+ <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Mesa de empaque</h1><p className="text-muted">Contabilidad + verificación de guía Boxful</p></div><div className="flex flex-wrap gap-2"><button className="btn bg-amber-100 text-amber-900" onClick={()=>setTestMode(true)}>Probar guías automáticas</button><button className="btn" disabled={connectionLoading} onClick={checkBoxfulConnection}>{connectionLoading?"Comprobando…":"Verificar conexión Boxful"}</button><button className="btn" onClick={()=>{setPasswordSetup(v=>!v);setNotice("")}}>Crear o cambiar contraseña</button><button className="btn" onClick={()=>supabase.auth.signOut()}>Salir</button></div></div>
+ {connectionNotice&&<div role="status" className="card p-3">{connectionNotice}</div>}
  {notice&&<p role="status" className="card p-3 text-emerald-600">{notice}</p>}
  {passwordSetup&&<form onSubmit={savePassword} className="card p-4 space-y-3 max-w-md"><label className="block">Nueva contraseña (12 caracteres mínimo)<input className="input w-full mt-1" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><button type="submit" className="btn" disabled={busy||newPassword.length<12}>Guardar contraseña</button></form>}
  <div className="card p-4 flex flex-wrap gap-4 items-center justify-between"><div><b>{sales.filter(s=>s.status==="pendiente"&&!s.packed).length} por empacar · {sales.filter(s=>s.packed).length} empacados</b><p className="text-sm text-muted">{lastSync?"Última consulta: "+new Date(lastSync).toLocaleTimeString("es-GT"):"Sin sincronizar"} · actualización cada 15 segundos</p></div><button className="btn" onClick={sync} disabled={busy}><RefreshCw size={16}/> Actualizar</button></div>
@@ -86,9 +93,10 @@ function demoCreate(input:DemoInput,existing:DemoOrder[]):DemoOrder{
  const normalized={...input,reference:input.reference.trim().toUpperCase(),items:input.items.map(i=>({...i}))};
  const prior=existing.find(o=>o.input.reference===normalized.reference);
  if(prior){if(JSON.stringify(prior.input)!==JSON.stringify(normalized))throw Error("Esta referencia ya existe con datos distintos. No se crea otra guía.");return prior;}
- return {input:normalized,guide:"PRUEBA-"+normalized.reference, ...demoQuote(normalized),counts:{},confirmed:false};
+ return {input:normalized,guide:"", ...demoQuote(normalized),counts:{},confirmed:false};
 }
-function demoCanPrint(o:DemoOrder){return o.confirmed&&o.input.items.length>0&&o.input.items.every(l=>o.counts[l.id]===l.qty);}
+function demoConfirm(o:DemoOrder,review:boolean){if(!review||!o.input.items.length||!o.input.items.every(l=>o.counts[l.id]===l.qty))throw Error("Verificá todas las unidades antes de crear la guía.");return o.confirmed?o:{...o,confirmed:true,guide:"PRUEBA-"+o.input.reference};}
+function demoCanPrint(o:DemoOrder){return !!o.guide&&o.confirmed&&o.input.items.length>0&&o.input.items.every(l=>o.counts[l.id]===l.qty);}
 function demoPdf(o:DemoOrder){
  const doc=new jsPDF({format:"a6",unit:"mm"});
  const width=105, margin=8; let y=12;
@@ -140,12 +148,12 @@ function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
  function choose(ref:string){setSelected(ref);setReview(false);setMessage("");setErr("");}
  function save(e:React.FormEvent){e.preventDefault();setErr("");setMessage("");try{
   const o=demoCreate(input,orders);
-  if(orders.includes(o))setMessage("Reintento protegido: se conserva la misma guía "+o.guide+".");
-  else {setOrders(p=>[o,...p]);setMessage("Venta simulada registrada. Guía generada automáticamente, lista para empacar.");}
+  if(orders.includes(o))setMessage(o.guide?"Reintento protegido: se conserva la misma guía "+o.guide+".":"Reintento protegido: el pedido ya está en la cola de empaque.");
+  else {setOrders(p=>[o,...p]);setMessage("Venta simulada registrada. La guía se generará al confirmar el empaque.");}
   setSelected(o.input.reference);setReview(false);
  }catch(e){setErr((e as Error).message)}}
  function count(id:number,delta:number){if(!current||current.confirmed)return;setReview(false);setOrders(p=>p.map(o=>{if(o.input.reference!==selected||o.confirmed)return o;const item=o.input.items.find(i=>i.id===id);return item?{...o,counts:{...o.counts,[id]:Math.max(0,Math.min(item.qty,(o.counts[id]??0)+delta))}}:o}));}
- function confirm(){if(!current||!review||units===0||verified!==units)return;setOrders(p=>p.map(o=>o.input.reference===selected&&o.input.items.every(l=>o.counts[l.id]===l.qty)?{...o,confirmed:true}:o));}
+ function confirm(){if(!current||!review||units===0||verified!==units)return;setOrders(p=>p.map(o=>o.input.reference===selected?demoConfirm(o,review):o));setMessage("Empaque confirmado; guía simulada generada una sola vez.");}
  return <div className="max-w-4xl mx-auto space-y-4 pb-10">
  <style>{`@media print{body *{visibility:hidden!important}.packing-test-label,.packing-test-label *{visibility:visible!important}.packing-test-label{display:block!important;position:absolute;top:0;left:0;width:100%;padding:15mm;background:white!important;color:black!important}} @media screen{.packing-test-label{display:none}}`}</style>
  <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold text-amber-600 uppercase tracking-wider">Modo de prueba</p><h1 className="text-2xl font-bold">Guías automáticas y empaque</h1></div><button className="btn" onClick={onBack}>Volver a pedidos reales</button></div>
@@ -171,18 +179,18 @@ function ShippingWorkflowTest({onBack}:{onBack:()=>void}){
  <button type="button" className="btn w-full" onClick={()=>field("items",[...input.items,{id:Math.max(0,...input.items.map(i=>i.id))+1,name:"",size:"",qty:1,price:0}])}>+ Agregar producto</button>
  <div className="rounded-xl bg-[rgb(var(--card-soft))] p-3 space-y-1"><p>Mercadería (contabilidad): Q{quote.subtotal.toFixed(2)}</p><p>Envío al cliente: Q{quote.shipping.toFixed(2)}</p><p className="font-bold">Cobro en guía: Q{quote.collect.toFixed(2)}</p></div>
  {err&&<p role="alert" className="text-red-600">{err}</p>}
- <button className="btn bg-emerald-700 text-white w-full min-h-12 justify-center" type="submit">Registrar venta y generar guía de prueba</button>
+ <button className="btn bg-emerald-700 text-white w-full min-h-12 justify-center" type="submit">Registrar venta de prueba</button>
  </form>
  <section className="card p-4 space-y-4">
  <h2 className="font-bold text-lg">2. Mesa de empaque (prueba)</h2>
  {message&&<p role="status" className="text-emerald-600 font-semibold">{message}</p>}
- {orders.map(o=><button type="button" className={"card block p-3 w-full text-left "+(selected===o.input.reference?"ring-2 ring-emerald-600":"")} key={o.input.reference} onClick={()=>choose(o.input.reference)}><b>{o.input.customer}</b><p className="font-mono text-sm">{o.guide} · {o.confirmed?"Empacado":"Por empacar"}</p></button>)}
+ {orders.map(o=><button type="button" className={"card block p-3 w-full text-left "+(selected===o.input.reference?"ring-2 ring-emerald-600":"")} key={o.input.reference} onClick={()=>choose(o.input.reference)}><b>{o.input.customer}</b><p className="font-mono text-sm">{o.guide||"Pedido "+o.input.reference+" · Sin guía"} · {o.confirmed?"Empacado":"Por empacar"}</p></button>)}
  {!current?<p className="text-muted">Al registrar una venta aparecerá aquí sin volver a escribirla.</p>:<>
- <div className="border-t pt-3"><p className="font-semibold">{current.input.customer}</p><p>{current.input.municipality}, {current.input.department}</p><p className="font-mono">{current.guide} · Forza simulada</p><p>Cobro Q{current.collect.toFixed(2)}</p></div>
+ <div className="border-t pt-3"><p className="font-semibold">{current.input.customer}</p><p>{current.input.municipality}, {current.input.department}</p><p className="font-mono">{current.guide||"Guía pendiente de confirmación"} · Forza simulada</p><p>Cobro Q{current.collect.toFixed(2)}</p></div>
  <p className="font-bold">{verified} / {units} prendas verificadas</p>
  <div className="h-2 rounded bg-gray-200 overflow-hidden"><div className="bg-emerald-600 h-full" style={{width:units?100*verified/units+"%":"0%"}}/></div>
  {current.input.items.map(l=><div key={l.id} className="flex items-center justify-between gap-2 border-b pb-3"><div className="min-w-0"><b className="break-words">{l.name}</b><p>Talla {l.size} · {l.qty} ud.</p></div><div className="flex items-center gap-2 shrink-0"><button className="btn min-h-11 min-w-11" aria-label={"Quitar unidad "+l.name} disabled={current.confirmed||!(current.counts[l.id]||0)} onClick={()=>count(l.id,-1)}>−</button><b>{current.counts[l.id]||0}/{l.qty}</b><button className="btn min-h-11 min-w-11" aria-label={"Verificar "+l.name} disabled={current.confirmed||current.counts[l.id]===l.qty} onClick={()=>count(l.id,1)}>+</button></div></div>)}
- {!current.confirmed&&<><label className="flex gap-2 items-start"><input type="checkbox" className="size-5" disabled={verified!==units} checked={review} onChange={e=>setReview(e.target.checked)}/>Revisé todos los diseños, tallas y cantidades para el cliente correcto.</label><button type="button" className="btn w-full min-h-12" disabled={verified!==units||!review} onClick={confirm}>Confirmar empaque</button></>}
+ {!current.confirmed&&<><label className="flex gap-2 items-start"><input type="checkbox" className="size-5" disabled={verified!==units} checked={review} onChange={e=>setReview(e.target.checked)}/>Revisé todos los diseños, tallas y cantidades para el cliente correcto.</label><button type="button" className="btn w-full min-h-12" disabled={verified!==units||!review} onClick={confirm}>Confirmar empaque y generar guía de prueba</button></>}
  <h2 className="font-bold text-lg">3. Imprimir guía</h2>
  <p className={canPrint?"text-emerald-600 font-medium":"text-amber-600 font-medium"}>{canPrint?"Empaque confirmado. Etiqueta de prueba habilitada.":"🔒 Bloqueado hasta verificar y confirmar todas las prendas."}</p>
  {readyPdf?<div className="space-y-2">
