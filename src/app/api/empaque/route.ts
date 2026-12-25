@@ -22,6 +22,26 @@ async function authorize(req:NextRequest){
  if(error||!data.user?.email||!emails.includes(data.user.email.toLowerCase()))throw new Problem("Cuenta no autorizada para empaque.",403);
  return {db,userId:data.user.id};
 }
+// Credentials live only in encrypted server environment variables. This preview
+// checks access and reads addresses; it never creates an actual shipment.
+async function boxfulConnectionStatus(){
+ const email=process.env.BOXFUL_EMAIL,password=process.env.BOXFUL_PASSWORD;
+ if(!email||!password)return {connected:false,message:"Falta configurar la conexión privada de Boxful."};
+ const base=process.env.BOXFUL_ENV==="development"?"https://devapi.goboxful.com":"https://api.goboxful.com";
+ const opts={cache:"no-store" as const,signal:AbortSignal.timeout(12000)};
+ try{
+  const auth=await fetch(base+"/auth/v2/client",{...opts,method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({email,password})});
+  if(!auth.ok)return {connected:false,message:"Boxful rechazó la conexión. Revisá las credenciales autorizadas."};
+  const session=await auth.json() as {accessToken?:unknown};
+  if(typeof session.accessToken!=="string")return {connected:false,message:"Boxful no devolvió una sesión válida."};
+  const res=await fetch(base+"/addresses",{...opts,headers:{"Accept":"application/json","Authorization":"Bearer "+session.accessToken}});
+  if(!res.ok)return {connected:false,message:"No pudimos consultar las direcciones de recolección."};
+  const data=await res.json() as {addresses?:Array<{address?:string;referencePoint?:string}>};
+  if(!Array.isArray(data.addresses))return {connected:false,message:"Boxful no devolvió las direcciones en el formato esperado."};
+  const amberes=data.addresses.some(a=>/amberes/i.test((a.address??"")+" "+(a.referencePoint??"")));
+  return {connected:true,environment:process.env.BOXFUL_ENV==="development"?"Desarrollo":"Producción (solo consulta)",pickupCount:data.addresses.length,amberes,message:"Conexión verificada. No se creó ningún envío."};
+ }catch{return {connected:false,message:"Boxful no respondió. No se creó ningún envío."}}
+}
 const selection="id,order_number,customer_name,tracking_number,payment_type,total,status,created_at,sale_items(id,product_id,stock_product_id,product_name,qty)";
 async function getSales(db:Db){
  let sales:PackingSale[]=[];
@@ -77,6 +97,7 @@ function errorReply(e:unknown){return e instanceof Problem?reply({error:e.messag
 export async function GET(req:NextRequest){
  try{
   const {db}=await authorize(req);
+  if(req.nextUrl.searchParams.get("connection")==="boxful")return reply(await boxfulConnectionStatus());
   const id=req.nextUrl.searchParams.get("sale");
   if(id)return reply(await detail(db,id));
   const sales=await getSales(db);
