@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, Plus, Pencil, Trash2, PackageCheck, PackageX, Tag, X, Save, Store, Shirt, Layers } from "lucide-react";
+import Link from "next/link";
+import { Search, Plus, Pencil, Trash2, PackageCheck, PackageX, Tag, X, Save, Store, Shirt, Layers, PackagePlus } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Hidden } from "@/components/ProfitLock";
 import { LOW_STOCK_MAX } from "@/lib/constants";
@@ -104,7 +105,8 @@ export default function InventarioPage() {
           <h1 className="text-2xl font-semibold">Inventario</h1>
           <p className="text-sm text-muted">{items.length} producto{items.length !== 1 ? "s" : ""}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          <Link href="/reposicion" className="btn btn-ghost text-sm"><PackagePlus size={14} /> Piezas a pedir</Link>
           <button onClick={() => setCatModal(true)} className="btn btn-ghost text-sm">
             <Tag size={14} /> Categorías
           </button>
